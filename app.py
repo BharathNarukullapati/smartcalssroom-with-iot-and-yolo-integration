@@ -60,16 +60,49 @@ def handle_people_count_update(data):
     print(f"People count updated: {people_count}")
 
 def handle_device_status_update(data):
-    """Handle device status updates"""
+    """Handle device status updates and registration"""
     device_id = data.get('device_id')
+    action = data.get('action')
+    
+    # Handle device registration
+    if action == 'register':
+        device_name = data.get('device_name', 'Unknown Device')
+        device_type = data.get('device_type', 'unknown')
+        
+        with app.app_context():
+            # Check if device already exists
+            device = Device.query.filter_by(device_id=device_id).first()
+            if not device:
+                # Create new device
+                device = Device(
+                    name=device_name,
+                    device_id=device_id,
+                    device_type=device_type
+                )
+                db.session.add(device)
+                db.session.commit()
+                print(f"New device registered: {device_name} ({device_id})")
+            else:
+                # Update existing device
+                device.name = device_name
+                device.device_type = device_type
+                device.last_seen = datetime.datetime.utcnow()
+                db.session.commit()
+                print(f"Device updated: {device_name} ({device_id})")
+        return
+    
+    # Handle regular status updates
     is_active = data.get('is_active', False)
     
-    device = Device.query.filter_by(device_id=device_id).first()
-    if device:
-        device.is_active = is_active
-        device.last_seen = datetime.datetime.utcnow()
-        db.session.commit()
-        print(f"Device {device_id} status updated: {'Active' if is_active else 'Inactive'}")
+    with app.app_context():
+        device = Device.query.filter_by(device_id=device_id).first()
+        if device:
+            device.is_active = is_active
+            device.last_seen = datetime.datetime.utcnow()
+            db.session.commit()
+            print(f"Device {device_id} status updated: {'Active' if is_active else 'Inactive'}")
+        else:
+            print(f"Device {device_id} not found for status update")
 
 def control_devices_based_on_occupancy(people_count):
     """Control devices based on classroom occupancy"""
@@ -138,6 +171,11 @@ def register_device():
     """Register a new device"""
     data = request.get_json()
     
+    # Check if device already exists
+    existing_device = Device.query.filter_by(device_id=data['device_id']).first()
+    if existing_device:
+        return jsonify({'success': False, 'message': 'Device already exists'})
+    
     device = Device(
         name=data['name'],
         device_id=data['device_id'],
@@ -148,6 +186,20 @@ def register_device():
     db.session.commit()
     
     return jsonify({'success': True, 'device_id': device.id})
+
+@app.route('/api/devices/register', methods=['POST'])
+def manual_device_registration():
+    """Manually register ESP32 device for testing"""
+    device_data = {
+        'device_id': 'ESP32_LIGHT_001',
+        'device_name': 'Classroom Light Controller',
+        'device_type': 'light',
+        'action': 'register'
+    }
+    
+    handle_device_status_update(device_data)
+    
+    return jsonify({'success': True, 'message': 'Device registration triggered'})
 
 @app.route('/api/devices/<device_id>/control', methods=['POST'])
 def control_device(device_id):
